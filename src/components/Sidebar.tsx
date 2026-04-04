@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutDashboard, Inbox, Users, GitBranch, Package, Target, Zap, BarChart3, Plug, UserCog, Code, Palette, Settings, Scale, Pin, PinOff, Briefcase, ChevronDown, ChevronRight, Columns2 as Columns, Calendar, FileText, MessageSquare, Bot, Bell, Workflow } from 'lucide-react';
+import { LayoutDashboard, Inbox, Users, GitBranch, Package, Target, Zap, BarChart3, Plug, UserCog, Code, Settings, Scale, Pin, PinOff, Briefcase, ChevronDown, ChevronRight, Columns2 as Columns, MessageSquare, Bot, Bell } from 'lucide-react';
 import { useLocation } from '../hooks/useLocation';
 
 interface SidebarProps {
@@ -45,7 +45,6 @@ const menuItems: MenuItem[] = [
   { icon: Plug, label: 'Integracoes', path: '/integrations' },
   { icon: UserCog, label: 'Equipe', path: '/team' },
   { icon: Code, label: 'API', path: '/api' },
-  { icon: Palette, label: 'White Label', path: '/white-label' },
   { icon: Settings, label: 'Configuracoes', path: '/settings' },
 ];
 
