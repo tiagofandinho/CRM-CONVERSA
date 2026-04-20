@@ -1,474 +1,188 @@
-import { useState, useEffect } from 'react';
-import { Plus, Play, Pause, Trash2, CreditCard as Edit2, Clock, Zap, MessageSquare, RefreshCw, MoreVertical, History, CheckCircle, XCircle, AlertCircle, Filter, ChevronRight } from 'lucide-react';
-import { useServiceWorkflows } from './Service/hooks/useServiceWorkflows';
-import { ServiceWorkflowEditor } from './Service/components/ServiceWorkflowEditor';
-import type { ServiceWorkflow, ServiceWorkflowAction } from './Service/types';
+import { useState } from 'react'
+import { Plus, Zap, ToggleLeft, ToggleRight, Trash2, Edit2, Loader2 } from 'lucide-react'
+import { AnimatePresence } from 'framer-motion'
+import {
+  useAutomations,
+  useCreateAutomation,
+  useUpdateAutomation,
+  useToggleAutomation,
+  useDeleteAutomation,
+} from '../hooks/useAutomations'
+import { RuleBuilder } from '../components/Automations/RuleBuilder'
+import type { Automation as AutomationType, CreateAutomationInput } from '../types/automation'
 
 const TRIGGER_LABELS: Record<string, string> = {
-  message_received: 'Mensagem Recebida',
-  conversation_started: 'Conversa Iniciada',
-  conversation_closed: 'Conversa Fechada',
-  tag_added: 'Tag Adicionada',
-  tag_removed: 'Tag Removida',
-  agent_assigned: 'Agente Atribuido',
-  agent_unassigned: 'Agente Removido',
-  idle_timeout: 'Timeout Inativo',
-  business_hours: 'Horario Comercial',
-  keyword_match: 'Palavra-chave',
-  channel_type: 'Tipo de Canal'
-};
+  message_received: 'Mensagem recebida',
+  conversation_started: 'Conversa iniciada',
+  conversation_closed: 'Conversa fechada',
+  tag_added: 'Tag adicionada',
+  tag_removed: 'Tag removida',
+  agent_assigned: 'Agente atribuído',
+  agent_unassigned: 'Agente removido',
+  idle_timeout: 'Timeout inativo',
+  keyword_match: 'Palavra-chave detectada',
+}
 
 const ACTION_LABELS: Record<string, string> = {
-  send_message: 'Mensagem',
-  send_template: 'Template',
-  assign_agent: 'Atribuir',
-  assign_team: 'Equipe',
-  add_tag: 'Tag',
-  remove_tag: 'Tag',
-  close_conversation: 'Fechar',
-  set_priority: 'Prioridade',
-  trigger_flow: 'Fluxo',
-  send_notification: 'Notificar',
-  webhook: 'Webhook',
-  delay: 'Aguardar'
-};
+  assign_agent: 'Atribuir agente',
+  assign_team: 'Atribuir equipe',
+  add_tag: 'Adicionar tag',
+  remove_tag: 'Remover tag',
+  change_status: 'Alterar status',
+  send_canned_response: 'Enviar resposta pronta',
+  create_deal: 'Criar negócio',
+  fire_webhook: 'Disparar webhook',
+}
 
 export function Automation() {
-  const {
-    workflows,
-    logs,
-    loading,
-    loadWorkflows,
-    createWorkflow,
-    updateWorkflow,
-    deleteWorkflow,
-    toggleWorkflow,
-    addAction,
-    updateAction,
-    deleteAction,
-    loadLogs
-  } = useServiceWorkflows();
+  const { data: automations, isLoading } = useAutomations()
+  const createAutomation = useCreateAutomation()
+  const updateAutomation = useUpdateAutomation()
+  const toggleAutomation = useToggleAutomation()
+  const deleteAutomation = useDeleteAutomation()
 
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [selectedWorkflow, setSelectedWorkflow] = useState<ServiceWorkflow | null>(null);
-  const [showLogs, setShowLogs] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [editing, setEditing] = useState<AutomationType | null | 'new'>( null)
 
-  useEffect(() => {
-    loadWorkflows();
-    loadLogs();
-  }, [loadWorkflows, loadLogs]);
-
-  const handleEdit = (workflow: ServiceWorkflow) => {
-    setSelectedWorkflow(workflow);
-    setIsEditorOpen(true);
-    setMenuOpen(null);
-  };
-
-  const handleCreate = () => {
-    setSelectedWorkflow(null);
-    setIsEditorOpen(true);
-  };
-
-  const handleSave = async (workflowData: Partial<ServiceWorkflow>, actions: Partial<ServiceWorkflowAction>[]) => {
-    let workflow: ServiceWorkflow | null = null;
-
-    if (selectedWorkflow) {
-      workflow = await updateWorkflow(selectedWorkflow.id, workflowData);
-
-      if (workflow) {
-        const existingActions = selectedWorkflow.actions || [];
-        const newActionIds = actions.filter(a => a.id).map(a => a.id);
-
-        for (const existing of existingActions) {
-          if (!newActionIds.includes(existing.id)) {
-            await deleteAction(workflow.id, existing.id);
-          }
-        }
-
-        for (const action of actions) {
-          if (action.id) {
-            await updateAction(action.id, action);
-          } else {
-            await addAction(workflow.id, action);
-          }
-        }
-      }
+  async function handleSave(data: CreateAutomationInput) {
+    if (editing === 'new' || editing === null) {
+      await createAutomation.mutateAsync(data)
     } else {
-      workflow = await createWorkflow(workflowData);
-
-      if (workflow) {
-        for (const action of actions) {
-          await addAction(workflow.id, action);
-        }
-      }
+      await updateAutomation.mutateAsync({ id: editing.id, ...data })
     }
+  }
 
-    await loadWorkflows();
-  };
-
-  const handleToggle = async (workflowId: string, isActive: boolean) => {
-    await toggleWorkflow(workflowId, isActive);
-  };
-
-  const handleDelete = async (workflowId: string) => {
-    if (!confirm('Tem certeza que deseja excluir esta automacao?')) return;
-    setDeleting(workflowId);
-    await deleteWorkflow(workflowId);
-    setDeleting(null);
-    setMenuOpen(null);
-  };
-
-  const getWorkflowLogs = (workflowId: string) => {
-    return logs.filter(l => l.workflow_id === workflowId).slice(0, 5);
-  };
-
-  const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
-
-  const activeCount = workflows.filter(w => w.is_active).length;
-
-  const triggerStats = workflows.reduce((acc, w) => {
-    acc[w.trigger_type] = (acc[w.trigger_type] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
-
-  if (loading && workflows.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-slate-600">Carregando automacoes...</p>
-        </div>
-      </div>
-    );
+  function handleDelete(id: string) {
+    if (!confirm('Excluir esta automação?')) return
+    deleteAutomation.mutate(id)
   }
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <Zap className="text-amber-500" size={28} />
-            Automacoes de Atendimento
-          </h1>
-          <p className="text-slate-600 mt-1">
-            {workflows.length} {workflows.length === 1 ? 'automacao' : 'automacoes'} configuradas
-            {activeCount > 0 && ` (${activeCount} ativas)`}
+          <h1 className="text-2xl font-bold text-gray-900">Automações</h1>
+          <p className="text-sm text-gray-400 mt-0.5">
+            Regras automáticas para conversas e contatos
           </p>
         </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => loadWorkflows()}
-            className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
-            title="Atualizar"
-          >
-            <RefreshCw size={18} />
-          </button>
-
-          <button
-            onClick={handleCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-          >
-            <Plus size={18} />
-            Nova Automacao
-          </button>
-        </div>
+        <button
+          onClick={() => setEditing('new')}
+          className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
+        >
+          <Plus size={16} />
+          Nova automação
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-100 text-blue-600 rounded-lg">
-              <Zap size={20} />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900">{workflows.length}</p>
-              <p className="text-sm text-slate-500">Total</p>
-            </div>
-          </div>
+      {/* List */}
+      {isLoading ? (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 size={24} className="animate-spin text-indigo-500" />
         </div>
-
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-green-100 text-green-600 rounded-lg">
-              <Play size={20} />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900">{activeCount}</p>
-              <p className="text-sm text-slate-500">Ativas</p>
-            </div>
+      ) : !automations?.length ? (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-14 h-14 bg-indigo-50 rounded-2xl flex items-center justify-center mb-4">
+            <Zap size={28} className="text-indigo-400" />
           </div>
+          <h3 className="text-base font-semibold text-gray-900 mb-1">Nenhuma automação ainda</h3>
+          <p className="text-sm text-gray-400 mb-5 max-w-xs">
+            Crie regras para atribuir agentes, adicionar tags ou alterar status automaticamente.
+          </p>
+          <button
+            onClick={() => setEditing('new')}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700"
+          >
+            <Plus size={15} />
+            Criar primeira automação
+          </button>
         </div>
-
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-amber-100 text-amber-600 rounded-lg">
-              <MessageSquare size={20} />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900">{triggerStats['message_received'] || 0}</p>
-              <p className="text-sm text-slate-500">Por Mensagem</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-purple-100 text-purple-600 rounded-lg">
-              <Clock size={20} />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900">{triggerStats['idle_timeout'] || 0}</p>
-              <p className="text-sm text-slate-500">Por Timeout</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        {workflows.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-xl border border-slate-200">
-            <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Zap size={32} className="text-slate-400" />
-            </div>
-            <h3 className="text-lg font-semibold text-slate-900 mb-2">
-              Nenhuma automacao configurada
-            </h3>
-            <p className="text-slate-500 mb-6 max-w-md mx-auto">
-              Automatize tarefas repetitivas como respostas automaticas, atribuicao de agentes e notificacoes.
-            </p>
-            <button
-              onClick={handleCreate}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+      ) : (
+        <div className="space-y-3">
+          {automations.map((automation) => (
+            <div
+              key={automation.id}
+              className="bg-white rounded-2xl border border-gray-100 p-4 flex items-start gap-4"
             >
-              <Plus size={20} />
-              Criar Primeira Automacao
-            </button>
-          </div>
-        ) : (
-          workflows.map(workflow => {
-            const workflowLogs = getWorkflowLogs(workflow.id);
-            const successCount = workflowLogs.filter(l => l.status === 'success').length;
-            const failedCount = workflowLogs.filter(l => l.status === 'failed').length;
-
-            return (
-              <div
-                key={workflow.id}
-                className={`bg-white rounded-xl border transition-all ${
-                  workflow.is_active ? 'border-green-200 shadow-sm' : 'border-slate-200'
+              {/* Toggle */}
+              <button
+                onClick={() =>
+                  toggleAutomation.mutate({ id: automation.id, isActive: !automation.is_active })
+                }
+                className={`mt-0.5 flex-shrink-0 transition-colors ${
+                  automation.is_active ? 'text-indigo-600' : 'text-gray-300'
                 }`}
               >
-                <div className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-4">
-                      <button
-                        onClick={() => handleToggle(workflow.id, !workflow.is_active)}
-                        className={`mt-0.5 p-2 rounded-lg transition-colors ${
-                          workflow.is_active
-                            ? 'bg-green-100 text-green-600 hover:bg-green-200'
-                            : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                        }`}
-                      >
-                        {workflow.is_active ? <Play size={20} /> : <Pause size={20} />}
-                      </button>
+                {automation.is_active ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
+              </button>
 
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold text-slate-900">{workflow.name}</h3>
-                          {workflow.is_active && (
-                            <span className="px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full">
-                              Ativo
-                            </span>
-                          )}
-                        </div>
-
-                        {workflow.description && (
-                          <p className="text-sm text-slate-500 mt-1">{workflow.description}</p>
-                        )}
-
-                        <div className="flex items-center gap-4 mt-3 flex-wrap">
-                          <div className="flex items-center gap-1.5 text-sm">
-                            <Zap size={14} className="text-amber-500" />
-                            <span className="text-slate-600">{TRIGGER_LABELS[workflow.trigger_type]}</span>
-                          </div>
-
-                          {workflow.channels && workflow.channels.length > 0 && (
-                            <div className="flex items-center gap-1.5 text-sm">
-                              <ChevronRight size={14} className="text-slate-400" />
-                              <div className="flex items-center gap-1">
-                                {workflow.channels.slice(0, 3).map((channel, i) => (
-                                  <span
-                                    key={i}
-                                    className="px-1.5 py-0.5 bg-blue-100 text-blue-600 text-xs rounded capitalize"
-                                  >
-                                    {channel}
-                                  </span>
-                                ))}
-                                {workflow.channels.length > 3 && (
-                                  <span className="text-xs text-slate-400">
-                                    +{workflow.channels.length - 3}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {workflow.actions && workflow.actions.length > 0 && (
-                            <div className="flex items-center gap-1.5 text-sm">
-                              <ChevronRight size={14} className="text-slate-400" />
-                              <div className="flex items-center gap-1">
-                                {workflow.actions.slice(0, 3).map((action, i) => (
-                                  <span
-                                    key={i}
-                                    className="px-1.5 py-0.5 bg-slate-100 text-slate-600 text-xs rounded"
-                                  >
-                                    {ACTION_LABELS[action.action_type]}
-                                  </span>
-                                ))}
-                                {workflow.actions.length > 3 && (
-                                  <span className="text-xs text-slate-400">
-                                    +{workflow.actions.length - 3}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {workflowLogs.length > 0 && (
-                        <div className="flex items-center gap-3 mr-4 text-sm">
-                          {successCount > 0 && (
-                            <span className="flex items-center gap-1 text-green-600">
-                              <CheckCircle size={14} />
-                              {successCount}
-                            </span>
-                          )}
-                          {failedCount > 0 && (
-                            <span className="flex items-center gap-1 text-red-600">
-                              <XCircle size={14} />
-                              {failedCount}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      <button
-                        onClick={() => setShowLogs(showLogs === workflow.id ? null : workflow.id)}
-                        className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg"
-                        title="Ver historico"
-                      >
-                        <History size={18} />
-                      </button>
-
-                      <div className="relative">
-                        <button
-                          onClick={() => setMenuOpen(menuOpen === workflow.id ? null : workflow.id)}
-                          className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg"
-                        >
-                          <MoreVertical size={18} />
-                        </button>
-
-                        {menuOpen === workflow.id && (
-                          <>
-                            <div
-                              className="fixed inset-0 z-10"
-                              onClick={() => setMenuOpen(null)}
-                            />
-                            <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-20">
-                              <button
-                                onClick={() => handleEdit(workflow)}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                              >
-                                <Edit2 size={14} />
-                                Editar
-                              </button>
-                              <button
-                                onClick={() => handleDelete(workflow.id)}
-                                disabled={deleting === workflow.id}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-                              >
-                                <Trash2 size={14} />
-                                {deleting === workflow.id ? 'Excluindo...' : 'Excluir'}
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+              {/* Content */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="font-semibold text-gray-900 text-sm">{automation.name}</span>
+                  {!automation.is_active && (
+                    <span className="text-[10px] bg-gray-100 text-gray-400 px-1.5 py-0.5 rounded-full font-medium">
+                      Inativo
+                    </span>
+                  )}
                 </div>
 
-                {showLogs === workflow.id && (
-                  <div className="border-t border-slate-200 p-4 bg-slate-50">
-                    <h4 className="text-sm font-medium text-slate-700 mb-3">
-                      Historico de Execucoes
-                    </h4>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                  <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full font-medium">
+                    {TRIGGER_LABELS[automation.trigger_event] ?? automation.trigger_event}
+                  </span>
 
-                    {workflowLogs.length === 0 ? (
-                      <p className="text-sm text-slate-500 italic">
-                        Nenhuma execucao registrada
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {workflowLogs.map(log => (
-                          <div
-                            key={log.id}
-                            className="flex items-center justify-between py-2 px-3 bg-white rounded-lg border border-slate-200"
-                          >
-                            <div className="flex items-center gap-3">
-                              {log.status === 'success' ? (
-                                <CheckCircle size={16} className="text-green-500" />
-                              ) : log.status === 'failed' ? (
-                                <XCircle size={16} className="text-red-500" />
-                              ) : (
-                                <AlertCircle size={16} className="text-amber-500" />
-                              )}
-                              <span className="text-sm text-slate-600">
-                                {TRIGGER_LABELS[log.trigger_type]}
-                              </span>
-                              {log.error_message && (
-                                <span className="text-xs text-red-500 truncate max-w-[200px]">
-                                  {log.error_message}
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-xs text-slate-400">
-                              {formatDate(log.executed_at)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                  {automation.conditions?.length > 0 && (
+                    <span className="text-gray-400">
+                      {automation.conditions.length} condição{automation.conditions.length !== 1 ? 'ões' : ''}
+                    </span>
+                  )}
+
+                  <span className="text-gray-300">→</span>
+
+                  <div className="flex flex-wrap gap-1">
+                    {automation.actions?.map((action, i) => (
+                      <span
+                        key={i}
+                        className="bg-green-50 text-green-700 px-2 py-0.5 rounded-full font-medium"
+                      >
+                        {ACTION_LABELS[action.type] ?? action.type}
+                      </span>
+                    ))}
                   </div>
-                )}
+                </div>
               </div>
-            );
-          })
-        )}
-      </div>
 
-      {isEditorOpen && (
-        <ServiceWorkflowEditor
-          workflow={selectedWorkflow}
-          onSave={handleSave}
-          onClose={() => {
-            setIsEditorOpen(false);
-            setSelectedWorkflow(null);
-          }}
-        />
+              {/* Actions */}
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <button
+                  onClick={() => setEditing(automation)}
+                  className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
+                >
+                  <Edit2 size={14} />
+                </button>
+                <button
+                  onClick={() => handleDelete(automation.id)}
+                  className="p-1.5 hover:bg-red-50 rounded-lg text-gray-400 hover:text-red-500 transition-colors"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
+
+      {/* RuleBuilder modal */}
+      <AnimatePresence>
+        {editing !== null && (
+          <RuleBuilder
+            automation={editing === 'new' ? null : editing}
+            onSave={handleSave}
+            onClose={() => setEditing(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
-  );
+  )
 }

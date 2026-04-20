@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import { KanbanCard } from './KanbanCard';
-import type { Stage, Deal } from '../types';
+import type { PipelineStage, Deal } from '../../../types/deal';
 
 interface KanbanColumnProps {
-  stage: Stage;
+  stage: PipelineStage;
   deals: Deal[];
   totalValue: number;
   onDealClick: (deal: Deal) => void;
@@ -97,7 +97,7 @@ export function KanbanColumn({
         </div>
       )}
 
-      {!stage.is_won && !stage.is_lost && onQuickCreate && (
+      {stage.type === 'active' && onQuickCreate && (
         <div className="p-2 border-t border-slate-200">
           <button
             onClick={onQuickCreate}

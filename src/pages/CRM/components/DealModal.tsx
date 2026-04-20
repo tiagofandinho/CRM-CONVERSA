@@ -1,67 +1,60 @@
 import { useState, useEffect } from 'react';
 import { X, Building2, User, Calendar, DollarSign, Briefcase } from 'lucide-react';
-import type { Deal, Stage, Company } from '../types';
+import type { PipelineStage, CreateDealInput } from '../../../types/deal';
+
+interface Company {
+  id: string;
+  name: string;
+}
 
 interface DealModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<Deal>) => void;
-  deal?: Deal | null;
-  stages: Stage[];
+  onSave: (data: CreateDealInput) => void;
+  pipelineId: string;
+  stages: PipelineStage[];
   companies: Company[];
   contacts: { id: string; name: string; email: string }[];
 }
 
-export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, contacts }: DealModalProps) {
+export function DealModal({ isOpen, onClose, onSave, pipelineId, stages, companies, contacts }: DealModalProps) {
+  const firstActiveStage = stages.find(s => s.type === 'active');
+
   const [formData, setFormData] = useState({
-    name: '',
+    title: '',
     value: '',
     currency: 'BRL',
-    stage_id: '',
+    stage_id: firstActiveStage?.id ?? '',
     company_id: '',
     contact_id: '',
     expected_close_date: '',
-    lost_reason: ''
   });
 
   useEffect(() => {
-    if (deal) {
+    if (isOpen) {
+      const first = stages.find(s => s.type === 'active');
       setFormData({
-        name: deal.name,
-        value: deal.value?.toString() || '',
-        currency: deal.currency || 'BRL',
-        stage_id: deal.stage_id,
-        company_id: deal.company_id || '',
-        contact_id: deal.contact_id || '',
-        expected_close_date: deal.expected_close_date || '',
-        lost_reason: deal.lost_reason || ''
-      });
-    } else {
-      const firstStage = stages.find(s => !s.is_won && !s.is_lost);
-      setFormData({
-        name: '',
+        title: '',
         value: '',
         currency: 'BRL',
-        stage_id: firstStage?.id || '',
+        stage_id: first?.id ?? '',
         company_id: '',
         contact_id: '',
         expected_close_date: '',
-        lost_reason: ''
       });
     }
-  }, [deal, stages]);
+  }, [isOpen, stages]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSave({
-      name: formData.name,
-      value: parseFloat(formData.value) || 0,
-      currency: formData.currency,
+      title: formData.title,
+      value: formData.value ? parseFloat(formData.value) : null,
+      pipeline_id: pipelineId,
       stage_id: formData.stage_id,
       company_id: formData.company_id || null,
       contact_id: formData.contact_id || null,
       expected_close_date: formData.expected_close_date || null,
-      lost_reason: formData.lost_reason
     });
   };
 
@@ -72,13 +65,8 @@ export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, co
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between p-4 border-b border-slate-200">
-          <h2 className="text-lg font-semibold text-slate-900">
-            {deal ? 'Editar Negocio' : 'Novo Negocio'}
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1"
-          >
+          <h2 className="text-lg font-semibold text-slate-900">Novo Negócio</h2>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
             <X size={20} />
           </button>
         </div>
@@ -87,15 +75,15 @@ export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, co
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
               <Briefcase size={14} className="inline mr-1" />
-              Nome do Negocio *
+              Nome do Negócio *
             </label>
             <input
               type="text"
-              value={formData.name}
-              onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              value={formData.title}
+              onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
               required
               className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
-              placeholder="Ex: Contrato de servicos"
+              placeholder="Ex: Contrato de serviços"
             />
           </div>
 
@@ -116,25 +104,21 @@ export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, co
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Moeda
-              </label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Moeda</label>
               <select
                 value={formData.currency}
                 onChange={(e) => setFormData(prev => ({ ...prev, currency: e.target.value }))}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
               >
                 <option value="BRL">BRL - Real</option>
-                <option value="USD">USD - Dolar</option>
+                <option value="USD">USD - Dólar</option>
                 <option value="EUR">EUR - Euro</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Estagio
-            </label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Estágio</label>
             <select
               value={formData.stage_id}
               onChange={(e) => setFormData(prev => ({ ...prev, stage_id: e.target.value }))}
@@ -189,7 +173,7 @@ export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, co
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
               <Calendar size={14} className="inline mr-1" />
-              Previsao de Fechamento
+              Previsão de Fechamento
             </label>
             <input
               type="date"
@@ -211,7 +195,7 @@ export function DealModal({ isOpen, onClose, onSave, deal, stages, companies, co
               type="submit"
               className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              {deal ? 'Salvar' : 'Criar Negocio'}
+              Criar Negócio
             </button>
           </div>
         </form>

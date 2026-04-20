@@ -1,196 +1,264 @@
-import { Search, Filter, Plus, Mail, Phone, Tag, MoreVertical } from 'lucide-react';
-
-const contacts = [
-  {
-    id: 1,
-    name: 'Maria Silva',
-    email: 'maria.silva@email.com',
-    phone: '(11) 99999-1111',
-    isExisting: true,
-    tags: ['trabalhista', 'vip'],
-    lastContact: '2 dias atrás',
-    conversations: 5,
-    matchScore: 0.98,
-  },
-  {
-    id: 2,
-    name: 'João Santos',
-    email: 'joao.santos@email.com',
-    phone: '(11) 99999-2222',
-    isExisting: false,
-    tags: ['consulta'],
-    lastContact: '5 dias atrás',
-    conversations: 2,
-    matchScore: null,
-  },
-  {
-    id: 3,
-    name: 'Ana Costa',
-    email: 'ana.costa@email.com',
-    phone: '(11) 99999-3333',
-    isExisting: true,
-    tags: ['família', 'resolvido'],
-    lastContact: '1 semana atrás',
-    conversations: 8,
-    matchScore: 0.95,
-  },
-  {
-    id: 4,
-    name: 'Pedro Oliveira',
-    email: 'pedro.oliveira@email.com',
-    phone: '(11) 99999-4444',
-    isExisting: false,
-    tags: ['novo', 'cível'],
-    lastContact: '3 dias atrás',
-    conversations: 1,
-    matchScore: null,
-  },
-];
+import { useState, useCallback } from 'react'
+import { Search, Plus, Upload, Mail, Phone, Tag, Loader2 } from 'lucide-react'
+import { useContacts, useCreateContact, useDeleteContact } from '../hooks/useContacts'
+import { ContactDrawer } from '../components/CRM/ContactDrawer'
+import { ImportContactsModal } from '../components/CRM/ImportContactsModal'
+import { MergeContactsModal } from '../components/CRM/MergeContactsModal'
+import type { Contact } from '../types'
 
 export function Contacts() {
+  const [search, setSearch] = useState('')
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [mergeTarget, setMergeTarget] = useState<{ survivor: Contact; duplicate: Contact } | null>(null)
+  const [newName, setNewName] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newPhone, setNewPhone] = useState('')
+  const [creating, setCreating] = useState(false)
+
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useContacts(
+    search ? { search } : {}
+  )
+  const createContact = useCreateContact()
+  const deleteContact = useDeleteContact()
+
+  const contacts = data?.pages.flatMap((p) => p.contacts) ?? []
+
+  const handleCreate = useCallback(() => {
+    if (!newName.trim()) return
+    createContact.mutate({
+      full_name: newName.trim(),
+      email: newEmail.trim() || null,
+      phone: newPhone.trim() || null,
+    })
+    setNewName('')
+    setNewEmail('')
+    setNewPhone('')
+    setShowCreate(false)
+  }, [newName, newEmail, newPhone, createContact])
+
+  function handleDelete(id: string) {
+    deleteContact.mutate(id)
+    setSelectedContact(null)
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900 mb-2">Contatos</h1>
-          <p className="text-slate-600">Gerencie seus leads e clientes</p>
+          <h1 className="text-2xl font-bold text-slate-900">Contatos</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Gerencie seus leads e clientes</p>
         </div>
-        <button className="px-4 py-2 bg-[#155B9C] text-white rounded-lg hover:bg-[#124a7f] transition-colors flex items-center gap-2">
-          <Plus size={20} />
-          <span className="font-medium">Novo Contato</span>
-        </button>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="flex items-center gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-            <input
-              type="text"
-              placeholder="Buscar por nome, telefone, email ou CPF..."
-              className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-300 focus:border-[#155B9C] focus:ring-2 focus:ring-[#155B9C]/20 outline-none transition-all"
-            />
-          </div>
-          <button className="px-4 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2">
-            <Filter size={20} className="text-slate-600" />
-            <span className="font-medium text-slate-700">Filtros</span>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowImport(true)}
+            className="flex items-center gap-2 px-3 py-2 border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm transition-colors"
+          >
+            <Upload size={15} />
+            Importar
           </button>
-        </div>
-
-        <div className="flex gap-2 mt-4">
-          <button className="px-3 py-1.5 text-sm font-medium bg-[#155B9C] text-white rounded-lg">
-            Todos
-          </button>
-          <button className="px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
-            Clientes Existentes
-          </button>
-          <button className="px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
-            Novos Leads
-          </button>
-          <button className="px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
-            Alta Prioridade
+          <button
+            onClick={() => setShowCreate(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium transition-colors"
+          >
+            <Plus size={16} />
+            Novo contato
           </button>
         </div>
       </div>
 
+      {/* Search */}
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar por nome, telefone ou e-mail..."
+          className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 outline-none text-sm"
+        />
+      </div>
+
+      {/* Table */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <table className="w-full">
-          <thead className="bg-slate-50 border-b border-slate-200">
+          <thead className="bg-slate-50 border-b border-slate-100">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">
                 Contato
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">
                 Informações
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">
                 Tags
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
-                Status
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
-                Conversas
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-slate-600 uppercase tracking-wider">
-                Última Interação
-              </th>
-              <th className="px-6 py-3 text-right text-xs font-medium text-slate-600 uppercase tracking-wider">
-                Ações
+              <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                Criado em
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
-            {contacts.map((contact) => (
-              <tr key={contact.id} className="hover:bg-slate-50 transition-colors">
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-gradient-to-br from-[#155B9C] to-[#2AA876] rounded-full flex items-center justify-center text-white font-medium">
-                      {contact.name.charAt(0)}
-                    </div>
-                    <div>
-                      <div className="font-medium text-slate-900">{contact.name}</div>
-                      {contact.matchScore && (
-                        <div className="text-xs text-[#2AA876]">
-                          Match: {(contact.matchScore * 100).toFixed(0)}%
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  <div className="space-y-1 text-sm text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Mail size={14} />
-                      <span>{contact.email}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Phone size={14} />
-                      <span>{contact.phone}</span>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  <div className="flex flex-wrap gap-1">
-                    {contact.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="px-2 py-1 text-xs bg-slate-100 text-slate-600 rounded"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  {contact.isExisting ? (
-                    <span className="px-2 py-1 text-xs bg-[#2AA876]/10 text-[#2AA876] rounded font-medium">
-                      Cliente Existente
-                    </span>
-                  ) : (
-                    <span className="px-2 py-1 text-xs bg-blue-50 text-blue-600 rounded font-medium">
-                      Novo Lead
-                    </span>
-                  )}
-                </td>
-                <td className="px-6 py-4">
-                  <span className="text-sm font-medium text-slate-900">
-                    {contact.conversations}
-                  </span>
-                </td>
-                <td className="px-6 py-4">
-                  <span className="text-sm text-slate-600">{contact.lastContact}</span>
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <button className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
-                    <MoreVertical size={18} className="text-slate-600" />
-                  </button>
+          <tbody className="divide-y divide-slate-100">
+            {isLoading ? (
+              <tr>
+                <td colSpan={4} className="px-5 py-10 text-center">
+                  <Loader2 size={20} className="animate-spin text-indigo-500 mx-auto" />
                 </td>
               </tr>
-            ))}
+            ) : contacts.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-400">
+                  {search ? 'Nenhum contato encontrado' : 'Nenhum contato ainda'}
+                </td>
+              </tr>
+            ) : (
+              contacts.map((contact) => (
+                <tr
+                  key={contact.id}
+                  onClick={() => setSelectedContact(contact)}
+                  className="hover:bg-slate-50 cursor-pointer transition-colors"
+                >
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                        {contact.full_name
+                          .split(' ')
+                          .slice(0, 2)
+                          .map((n) => n[0])
+                          .join('')
+                          .toUpperCase()}
+                      </div>
+                      <span className="font-medium text-slate-900 text-sm">{contact.full_name}</span>
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="space-y-0.5 text-xs text-slate-500">
+                      {contact.email && (
+                        <div className="flex items-center gap-1.5">
+                          <Mail size={11} />
+                          {contact.email}
+                        </div>
+                      )}
+                      {contact.phone && (
+                        <div className="flex items-center gap-1.5">
+                          <Phone size={11} />
+                          {contact.phone}
+                        </div>
+                      )}
+                      {!contact.email && !contact.phone && (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex flex-wrap gap-1">
+                      {contact.tags?.length > 0 ? (
+                        contact.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="flex items-center gap-1 text-[10px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full"
+                          >
+                            <Tag size={9} />
+                            {tag}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-xs text-slate-300">—</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5 text-xs text-slate-400">
+                    {new Date(contact.created_at).toLocaleDateString('pt-BR')}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
+
+        {/* Load more */}
+        {hasNextPage && (
+          <div className="px-5 py-3 border-t border-slate-100 text-center">
+            <button
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="text-sm text-indigo-600 hover:text-indigo-800 font-medium disabled:opacity-50"
+            >
+              {isFetchingNextPage ? 'Carregando...' : 'Carregar mais'}
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* ContactDrawer */}
+      <ContactDrawer
+        contact={selectedContact}
+        isOpen={!!selectedContact}
+        onClose={() => setSelectedContact(null)}
+        onDelete={handleDelete}
+      />
+
+      {/* Create contact modal */}
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+            <h3 className="text-lg font-semibold text-slate-900 mb-4">Novo contato</h3>
+            <div className="space-y-3">
+              <input
+                autoFocus
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Nome completo *"
+                className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 outline-none"
+              />
+              <input
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="E-mail"
+                className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 outline-none"
+              />
+              <input
+                type="tel"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="Telefone"
+                className="w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 outline-none"
+              />
+            </div>
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={() => setShowCreate(false)}
+                className="flex-1 px-4 py-2.5 border border-slate-200 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleCreate}
+                disabled={!newName.trim() || creating}
+                className="flex-1 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {creating ? 'Salvando...' : 'Criar contato'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import modal */}
+      <ImportContactsModal isOpen={showImport} onClose={() => setShowImport(false)} />
+
+      {/* Merge modal */}
+      {mergeTarget && (
+        <MergeContactsModal
+          survivor={mergeTarget.survivor}
+          duplicate={mergeTarget.duplicate}
+          onClose={() => setMergeTarget(null)}
+        />
+      )}
     </div>
-  );
+  )
 }

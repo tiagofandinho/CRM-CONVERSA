@@ -3,17 +3,16 @@ import { NotificationProvider } from './contexts/NotificationContext';
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { ForgotPassword } from './pages/ForgotPassword';
+import { ResetPassword } from './pages/ResetPassword';
 import { Dashboard } from './pages/Dashboard';
 import { Inbox } from './pages/Inbox';
 import { Contacts } from './pages/Contacts';
 import { FlowBuilder } from './pages/FlowBuilder';
 import { Campaigns } from './pages/Campaigns';
 import { Automation } from './pages/Automation';
-import { Reports } from './pages/Reports';
 import { Integrations } from './pages/Integrations';
 import { Team } from './pages/Team';
 import { ApiDocs } from './pages/ApiDocs';
-import { Settings } from './pages/Settings';
 import { TemplateMarketplace } from './pages/TemplateMarketplace';
 import { WhiteLabel } from './pages/WhiteLabel';
 import { CRM } from './pages/CRM';
@@ -22,9 +21,11 @@ import { ReportsPanel as CRMReports } from './pages/CRM/components/ReportsPanel'
 import { CRMSettings } from './pages/CRM/Settings';
 import { MainLayout } from './components/MainLayout';
 import { useLocation } from './hooks/useLocation';
+import { SettingsLayout } from './pages/Settings/SettingsLayout';
+import { ReportsPage } from './pages/Reports/ReportsPage';
 
 function Router() {
-  const { user, loading } = useAuth();
+  const { user, loading, isPasswordRecovery } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -36,6 +37,10 @@ function Router() {
         </div>
       </div>
     );
+  }
+
+  if (user && isPasswordRecovery) {
+    return <ResetPassword />;
   }
 
   if (!user) {
@@ -78,7 +83,7 @@ function Router() {
       content = <Automation />;
       break;
     case '/reports':
-      content = <Reports />;
+      content = <ReportsPage />;
       break;
     case '/integrations':
       content = <Integrations />;
@@ -90,7 +95,32 @@ function Router() {
       content = <ApiDocs />;
       break;
     case '/settings':
-      content = <Settings />;
+    case '/settings/':
+      content = <SettingsLayout activeTab="organization" />;
+      break;
+    case '/settings/billing':
+      content = <SettingsLayout activeTab="billing" />;
+      break;
+    case '/settings/channels':
+      content = <SettingsLayout activeTab="channels" />;
+      break;
+    case '/settings/team':
+      content = <SettingsLayout activeTab="team" />;
+      break;
+    case '/settings/privacy':
+      content = <SettingsLayout activeTab="privacy" />;
+      break;
+    case '/settings/pipelines':
+      content = <SettingsLayout activeTab="pipelines" />;
+      break;
+    case '/settings/custom-fields':
+      content = <SettingsLayout activeTab="custom-fields" />;
+      break;
+    case '/settings/canned-responses':
+      content = <SettingsLayout activeTab="canned-responses" />;
+      break;
+    case '/settings/roles':
+      content = <SettingsLayout activeTab="roles" />;
       break;
     case '/templates':
       content = <TemplateMarketplace />;

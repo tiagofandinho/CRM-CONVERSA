@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, Plus, Settings, Check } from 'lucide-react';
-import type { Pipeline } from '../types';
+import type { Pipeline } from '../../../types/deal';
 
 interface PipelineSelectorProps {
   pipelines: Pipeline[];

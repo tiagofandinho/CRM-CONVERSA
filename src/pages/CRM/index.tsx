@@ -1,64 +1,65 @@
 import { useState, useEffect } from 'react';
 import {
-  Plus, Building2, Search, LayoutGrid, List, RefreshCw,
-  Upload, Zap, BarChart3, Settings as SettingsIcon
+  Plus, Building2, Search, LayoutGrid, List, RefreshCw, Upload
 } from 'lucide-react';
-import { useCRM } from './hooks/useCRM';
-import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
+import { usePipelines, useDeals, useCreateDeal, useMoveDeal } from '../../hooks/useDeals';
 import { KanbanColumn } from './components/KanbanColumn';
 import { DealModal } from './components/DealModal';
-import { DealDetailPanel } from './components/DealDetailPanel';
 import { PipelineSelector } from './components/PipelineSelector';
 import { CompanyModal } from './components/CompanyModal';
 import { ImportWizard } from './components/ImportWizard';
+import { DealDrawer } from '../../components/CRM/DealDrawer';
 import { supabase } from '../../lib/supabase';
-import type { Deal, Company } from './types';
+import type { Pipeline, PipelineStage, Deal, CreateDealInput } from '../../types/deal';
+import type { Company as LocalCompany } from './types';
+
+type PipelineWithStages = Pipeline & { pipeline_stages: PipelineStage[] };
 
 type ViewMode = 'kanban' | 'list';
-type CRMTab = 'deals' | 'workflows' | 'reports' | 'settings';
 
 export function CRM() {
-  const {
-    pipelines,
-    currentPipeline,
-    setCurrentPipeline,
-    stages,
-    deals,
-    companies,
-    loading,
-    createPipeline,
-    createDeal,
-    updateDeal,
-    moveDeal,
-    deleteDeal,
-    createCompany,
-    getStageDeals,
-    getStageValue,
-    refreshDeals
-  } = useCRM();
+  const pipelinesQuery = usePipelines();
+  const pipelines = (pipelinesQuery.data ?? []) as PipelineWithStages[];
 
-  useRealtimeNotifications();
+  const [currentPipeline, setCurrentPipeline] = useState<PipelineWithStages | null>(null);
 
-  const [activeTab, setActiveTab] = useState<CRMTab>('deals');
+  useEffect(() => {
+    if (pipelines.length > 0 && !currentPipeline) {
+      const defaultPipeline = pipelines.find(p => p.is_default) ?? pipelines[0];
+      setCurrentPipeline(defaultPipeline);
+    }
+  }, [pipelines, currentPipeline]);
+
+  const stages: PipelineStage[] = (currentPipeline?.pipeline_stages ?? [])
+    .slice()
+    .sort((a, b) => a.order - b.order);
+
+  const dealsQuery = useDeals(currentPipeline?.id ?? null);
+  const deals = dealsQuery.data ?? [];
+
+  const createDeal = useCreateDeal();
+  const moveDeal = useMoveDeal();
+
   const [viewMode, setViewMode] = useState<ViewMode>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
   const [isDealModalOpen, setIsDealModalOpen] = useState(false);
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const [detailDeal, setDetailDeal] = useState<Deal | null>(null);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
-    async function loadContacts() {
-      const { data } = await supabase
-        .from('contacts')
-        .select('id, full_name, email')
-        .order('full_name');
-      if (data) setContacts(data.map(c => ({ id: c.id, name: c.full_name, email: c.email })));
+    async function loadAux() {
+      const [{ data: contactsData }, { data: companiesData }] = await Promise.all([
+        supabase.from('contacts').select('id, full_name, email').order('full_name'),
+        supabase.from('companies').select('id, name').order('name'),
+      ]);
+      if (contactsData) setContacts(contactsData.map(c => ({ id: c.id, name: c.full_name, email: c.email })));
+      if (companiesData) setCompanies(companiesData);
     }
-    loadContacts();
+    loadAux();
   }, []);
 
   const handleDragStart = (e: React.DragEvent, deal: Deal) => {
@@ -75,49 +76,52 @@ export function CRM() {
     e.preventDefault();
     const dealId = e.dataTransfer.getData('dealId');
     if (!dealId) return;
-
-    const stageDeals = getStageDeals(stageId);
-    const newPosition = stageDeals.length > 0
-      ? Math.max(...stageDeals.map(d => d.position)) + 1
+    const stageDeals = deals.filter(d => d.stage_id === stageId);
+    const newOrder = stageDeals.length > 0
+      ? Math.max(...stageDeals.map(d => d.stage_order)) + 1
       : 0;
-
-    await moveDeal(dealId, stageId, newPosition);
+    await moveDeal.mutateAsync({ dealId, stageId, order: newOrder });
     setDragOverStageId(null);
   };
 
-  const handleSaveDeal = async (data: Partial<Deal>) => {
-    if (selectedDeal) {
-      await updateDeal(selectedDeal.id, data);
-    } else {
-      await createDeal(data);
-    }
+  const handleSaveDeal = async (data: CreateDealInput) => {
+    await createDeal.mutateAsync(data);
     setIsDealModalOpen(false);
-    setSelectedDeal(null);
   };
 
-  const handleSaveCompany = async (data: Partial<Company>) => {
-    await createCompany(data);
-    setIsCompanyModalOpen(false);
+  const handleCreatePipeline = async (name: string) => {
+    const { data } = await supabase
+      .from('pipelines')
+      .insert({ name, is_default: pipelines.length === 0 })
+      .select('*, pipeline_stages(*)')
+      .single();
+    if (data) {
+      await pipelinesQuery.refetch();
+      setCurrentPipeline(data as PipelineWithStages);
+    }
   };
+
+  const getStageDeals = (stageId: string) =>
+    deals.filter(d => d.stage_id === stageId).sort((a, b) => a.stage_order - b.stage_order);
+
+  const getStageValue = (stageId: string) =>
+    deals
+      .filter(d => d.stage_id === stageId && !d.outcome)
+      .reduce((sum, d) => sum + (d.value ?? 0), 0);
 
   const filteredDeals = searchQuery
-    ? deals.filter(d =>
-        d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.company?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.contact?.name?.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+    ? deals.filter(d => d.title.toLowerCase().includes(searchQuery.toLowerCase()))
     : deals;
 
   const totalPipelineValue = deals
-    .filter(d => d.status === 'open')
-    .reduce((sum, d) => sum + (d.value || 0), 0);
+    .filter(d => !d.outcome)
+    .reduce((sum, d) => sum + (d.value ?? 0), 0);
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL'
-    }).format(value);
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
   };
+
+  const loading = pipelinesQuery.isLoading;
 
   if (loading) {
     return (
@@ -138,14 +142,14 @@ export function CRM() {
             <PipelineSelector
               pipelines={pipelines}
               currentPipeline={currentPipeline}
-              onSelect={setCurrentPipeline}
-              onCreate={(name) => createPipeline(name)}
+              onSelect={(p) => setCurrentPipeline(p as PipelineWithStages)}
+              onCreate={handleCreatePipeline}
             />
 
             {currentPipeline && (
               <div className="hidden lg:flex items-center gap-4 text-sm">
                 <div className="text-slate-500">
-                  <span className="font-semibold text-slate-900">{deals.filter(d => d.status === 'open').length}</span> negocios abertos
+                  <span className="font-semibold text-slate-900">{deals.filter(d => !d.outcome).length}</span> negócios abertos
                 </div>
                 <div className="text-slate-500">
                   Total: <span className="font-semibold text-green-600">{formatCurrency(totalPipelineValue)}</span>
@@ -161,13 +165,13 @@ export function CRM() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar negocios..."
+                placeholder="Buscar negócios..."
                 className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none text-sm"
               />
             </div>
 
             <button
-              onClick={() => refreshDeals?.()}
+              onClick={() => dealsQuery.refetch()}
               className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
               title="Atualizar"
             >
@@ -194,7 +198,6 @@ export function CRM() {
             <button
               onClick={() => setIsImportOpen(true)}
               className="hidden lg:flex items-center gap-2 px-3 py-2 border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 text-sm"
-              title="Importar dados"
             >
               <Upload size={16} />
               Importar
@@ -209,14 +212,11 @@ export function CRM() {
             </button>
 
             <button
-              onClick={() => {
-                setSelectedDeal(null);
-                setIsDealModalOpen(true);
-              }}
+              onClick={() => setIsDealModalOpen(true)}
               className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium"
             >
               <Plus size={18} />
-              <span className="hidden sm:inline">Novo Negocio</span>
+              <span className="hidden sm:inline">Novo Negócio</span>
             </button>
           </div>
         </div>
@@ -230,10 +230,10 @@ export function CRM() {
             </div>
             <h2 className="text-xl font-semibold text-slate-900 mb-2">Crie seu primeiro Pipeline</h2>
             <p className="text-slate-600 mb-6">
-              Organize seus negocios em estagios para acompanhar o progresso de cada venda.
+              Organize seus negócios em estágios para acompanhar o progresso de cada venda.
             </p>
             <button
-              onClick={() => createPipeline('Pipeline de Vendas')}
+              onClick={() => handleCreatePipeline('Pipeline de Vendas')}
               className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
             >
               Criar Pipeline
@@ -259,10 +259,7 @@ export function CRM() {
                   setDragOverStageId(stage.id);
                 }}
                 onDrop={handleDrop}
-                onQuickCreate={() => {
-                  setSelectedDeal(null);
-                  setIsDealModalOpen(true);
-                }}
+                onQuickCreate={() => setIsDealModalOpen(true)}
                 isDragOver={dragOverStageId === stage.id}
               />
             ))}
@@ -274,11 +271,10 @@ export function CRM() {
             <table className="w-full">
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
-                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Negocio</th>
+                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Negócio</th>
                   <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Valor</th>
-                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Estagio</th>
-                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Empresa</th>
-                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Previsao</th>
+                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Estágio</th>
+                  <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Previsão</th>
                   <th className="text-left px-4 py-3 text-sm font-semibold text-slate-700">Status</th>
                 </tr>
               </thead>
@@ -292,10 +288,10 @@ export function CRM() {
                       className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer"
                     >
                       <td className="px-4 py-3">
-                        <span className="font-medium text-slate-900">{deal.name}</span>
+                        <span className="font-medium text-slate-900">{deal.title}</span>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
-                        {deal.value > 0 ? formatCurrency(deal.value) : '-'}
+                        {deal.value != null && deal.value > 0 ? formatCurrency(deal.value) : '-'}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -306,9 +302,6 @@ export function CRM() {
                           {stage?.name}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {deal.company?.name || '-'}
-                      </td>
                       <td className="px-4 py-3 text-slate-600 text-sm">
                         {deal.expected_close_date
                           ? new Date(deal.expected_close_date).toLocaleDateString('pt-BR')
@@ -317,13 +310,13 @@ export function CRM() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${
-                          deal.status === 'won'
+                          deal.outcome === 'won'
                             ? 'bg-green-100 text-green-700'
-                            : deal.status === 'lost'
+                            : deal.outcome === 'lost'
                             ? 'bg-red-100 text-red-700'
                             : 'bg-blue-100 text-blue-700'
                         }`}>
-                          {deal.status === 'won' ? 'Ganho' : deal.status === 'lost' ? 'Perdido' : 'Aberto'}
+                          {deal.outcome === 'won' ? 'Ganho' : deal.outcome === 'lost' ? 'Perdido' : 'Aberto'}
                         </span>
                       </td>
                     </tr>
@@ -331,8 +324,8 @@ export function CRM() {
                 })}
                 {filteredDeals.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                      Nenhum negocio encontrado
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                      Nenhum negócio encontrado
                     </td>
                   </tr>
                 )}
@@ -342,46 +335,35 @@ export function CRM() {
         </div>
       )}
 
-      <DealModal
-        isOpen={isDealModalOpen}
-        onClose={() => {
-          setIsDealModalOpen(false);
-          setSelectedDeal(null);
-        }}
-        onSave={handleSaveDeal}
-        deal={selectedDeal}
-        stages={stages}
-        companies={companies}
-        contacts={contacts}
-      />
+      {currentPipeline && (
+        <DealModal
+          isOpen={isDealModalOpen}
+          onClose={() => setIsDealModalOpen(false)}
+          onSave={handleSaveDeal}
+          pipelineId={currentPipeline.id}
+          stages={stages}
+          companies={companies}
+          contacts={contacts}
+        />
+      )}
 
       <CompanyModal
         isOpen={isCompanyModalOpen}
         onClose={() => setIsCompanyModalOpen(false)}
-        onSave={handleSaveCompany}
+        onSave={(_data: Partial<LocalCompany>) => setIsCompanyModalOpen(false)}
       />
 
-      {detailDeal && (
-        <DealDetailPanel
-          deal={detailDeal}
-          stages={stages}
-          onClose={() => setDetailDeal(null)}
-          onUpdate={(dealId, updates) => {
-            updateDeal(dealId, updates);
-            const updated = { ...detailDeal, ...updates };
-            setDetailDeal(updated as Deal);
-          }}
-          onDelete={(dealId) => {
-            deleteDeal(dealId);
-            setDetailDeal(null);
-          }}
-        />
-      )}
+      <DealDrawer
+        deal={detailDeal}
+        isOpen={!!detailDeal}
+        stages={stages}
+        onClose={() => setDetailDeal(null)}
+      />
 
       {isImportOpen && (
         <ImportWizard
           onClose={() => setIsImportOpen(false)}
-          onComplete={() => refreshDeals?.()}
+          onComplete={() => dealsQuery.refetch()}
         />
       )}
     </div>
