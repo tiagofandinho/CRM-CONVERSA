@@ -20,6 +20,14 @@ export function formatCurrency(value: number): string {
   }).format(value)
 }
 
+export function formatMoney(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
 export function formatDuration(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)}min`
   const h = Math.floor(minutes / 60)

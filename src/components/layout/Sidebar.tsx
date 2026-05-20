@@ -1,54 +1,14 @@
 import { useState } from 'react';
-import { LayoutDashboard, Inbox, Users, GitBranch, Package, Target, Zap, BarChart3, Plug, UserCog, Code, Settings, Scale, Pin, PinOff, Briefcase, ChevronDown, ChevronRight, Columns2 as Columns, MessageSquare, Bot, Bell } from 'lucide-react';
-import { useLocation } from '../hooks/useLocation';
+import { Scale, Pin, PinOff, ChevronDown, ChevronRight } from 'lucide-react';
+import { useLocation } from '@/hooks/useLocation';
+import { menuItems, type MenuItem } from './navigation';
 
 interface SidebarProps {
   onNavigate: (path: string) => void;
-  onStateChange?: (state: { isExpanded: boolean; isPinned: boolean }) => void;
+  onPinnedChange?: (pinned: boolean) => void;
 }
 
-interface MenuItem {
-  icon: React.ElementType;
-  label: string;
-  path: string;
-  children?: MenuItem[];
-}
-
-const menuItems: MenuItem[] = [
-  { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
-  {
-    icon: Briefcase,
-    label: 'CRM',
-    path: '/crm',
-    children: [
-      { icon: Columns, label: 'Pipeline', path: '/crm' },
-      { icon: Zap, label: 'Automacoes', path: '/crm/workflows' },
-      { icon: BarChart3, label: 'Relatorios', path: '/crm/reports' },
-      { icon: Settings, label: 'Configuracoes', path: '/crm/settings' }
-    ]
-  },
-  {
-    icon: MessageSquare,
-    label: 'Atendimento',
-    path: '/inbox',
-    children: [
-      { icon: Inbox, label: 'Inbox', path: '/inbox' },
-      { icon: GitBranch, label: 'Fluxos', path: '/flows' },
-      { icon: Bot, label: 'Automacoes', path: '/automation' },
-      { icon: Bell, label: 'Notificacoes', path: '/inbox/notifications' }
-    ]
-  },
-  { icon: Users, label: 'Contatos', path: '/contacts' },
-  { icon: Package, label: 'Templates', path: '/templates' },
-  { icon: Target, label: 'Campanhas', path: '/campaigns' },
-  { icon: BarChart3, label: 'Relatorios', path: '/reports' },
-  { icon: Plug, label: 'Integracoes', path: '/integrations' },
-  { icon: UserCog, label: 'Equipe', path: '/team' },
-  { icon: Code, label: 'API', path: '/api' },
-  { icon: Settings, label: 'Configuracoes', path: '/settings' },
-];
-
-export function Sidebar({ onNavigate, onStateChange }: SidebarProps) {
+export function Sidebar({ onNavigate, onPinnedChange }: SidebarProps) {
   const location = useLocation();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -58,8 +18,10 @@ export function Sidebar({ onNavigate, onStateChange }: SidebarProps) {
 
   const handleStateChange = (expanded: boolean, pinned: boolean) => {
     setIsExpanded(expanded);
-    setIsPinned(pinned);
-    onStateChange?.({ isExpanded: expanded, isPinned: pinned });
+    if (pinned !== isPinned) {
+      setIsPinned(pinned);
+      onPinnedChange?.(pinned);
+    }
   };
 
   const toggleSubmenu = (path: string) => {
@@ -70,17 +32,12 @@ export function Sidebar({ onNavigate, onStateChange }: SidebarProps) {
     );
   };
 
-  const isMenuActive = (item: MenuItem): boolean => {
-    if (location === item.path) return true;
-    if (item.children) {
-      return item.children.some(child => location === child.path || location.startsWith(child.path + '/'));
-    }
-    return location.startsWith(item.path + '/');
-  };
+  const isChildActive = (path: string): boolean =>
+    location === path || location.startsWith(path + '/');
 
-  const isChildActive = (path: string): boolean => {
-    return location === path || location.startsWith(path + '/');
-  };
+  const isMenuActive = (item: MenuItem): boolean =>
+    isChildActive(item.path) ||
+    (item.children?.some(child => isChildActive(child.path)) ?? false);
 
   const renderMenuItem = (item: MenuItem, isChild = false) => {
     const Icon = item.icon;
@@ -143,23 +100,18 @@ export function Sidebar({ onNavigate, onStateChange }: SidebarProps) {
       onMouseEnter={() => !isPinned && handleStateChange(true, isPinned)}
       onMouseLeave={() => !isPinned && handleStateChange(false, isPinned)}
     >
-      <div className={`h-16 flex items-center justify-center border-b border-slate-200 px-4 ${shouldExpand ? 'justify-between' : ''}`}>
-        {shouldExpand && (
-          <div className="flex items-center gap-3 flex-1 min-w-0">
-            <div className="bg-[#155B9C] text-white p-2 rounded-lg flex-shrink-0">
-              <Scale size={20} />
-            </div>
+      <div className="h-16 flex items-center justify-between border-b border-slate-200 px-4">
+        <div className={`flex items-center gap-3 ${shouldExpand ? 'flex-1 min-w-0' : ''}`}>
+          <div className="bg-[#155B9C] text-white p-2 rounded-lg flex-shrink-0">
+            <Scale size={20} />
+          </div>
+          {shouldExpand && (
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-slate-900 truncate">LegalFlow</h1>
               <p className="text-xs text-slate-500 truncate">Automacao Legal</p>
             </div>
-          </div>
-        )}
-        {!shouldExpand && (
-          <div className="bg-[#155B9C] text-white p-2 rounded-lg">
-            <Scale size={20} />
-          </div>
-        )}
+          )}
+        </div>
         {shouldExpand && (
           <button
             onClick={() => handleStateChange(isExpanded, !isPinned)}

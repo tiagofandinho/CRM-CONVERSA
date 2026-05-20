@@ -1,7 +1,7 @@
 import { Search, ChevronDown } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useState } from 'react';
-import { NotificationCenter } from './NotificationCenter';
+import { NotificationCenter } from '../NotificationCenter';
 
 interface TopbarProps {
   isPinned?: boolean;
@@ -51,7 +51,7 @@ export function Topbar({ isPinned = false }: TopbarProps) {
                 <div className="text-xs text-slate-500">{profile?.email}</div>
               </div>
               <button
-                onClick={() => signOut()}
+                onClick={signOut}
                 className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
               >
                 Sair

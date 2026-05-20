@@ -6,7 +6,7 @@ import type { Contact, CreateContactInput, ContactFilters } from '../types/conta
 async function fetchContacts(filters: ContactFilters, cursor?: string) {
   let query = supabase
     .from('contacts')
-    .select('*', { count: 'exact' })
+    .select('*', { count: 'estimated' })
     .order('created_at', { ascending: false })
     .limit(filters.limit ?? 50)
 

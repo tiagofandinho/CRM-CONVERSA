@@ -1,12 +1,12 @@
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { useAuthStore } from '../stores/authStore'
 import type { Conversation, Message, InboxFilters } from '../types/conversation'
 
-async function fetchConversations(filters: InboxFilters, cursor?: string) {
+async function fetchConversations(filters: InboxFilters, currentUserId: string | undefined, cursor?: string) {
   let query = supabase
     .from('conversations')
-    .select('*, contacts(id, full_name, phone, avatar_url), channels(id, name, type)', { count: 'exact' })
-    .order('last_message_at', { ascending: false })
+    .select('*, contacts(id, full_name, phone, avatar_url), channels(id, name, type)', { count: 'estimated' })
     .limit(filters.limit ?? 40)
 
   if (filters.channel && filters.channel !== 'all') {
@@ -14,8 +14,7 @@ async function fetchConversations(filters: InboxFilters, cursor?: string) {
   }
 
   if (filters.status === 'mine') {
-    const { data: { user } } = await supabase.auth.getUser()
-    query = query.eq('assigned_to', user?.id).neq('status', 'closed')
+    query = query.eq('assigned_to', currentUserId).neq('status', 'closed')
   } else if (filters.status && filters.status !== 'all') {
     query = query.eq('status', filters.status)
   } else if (filters.status !== 'all') {
@@ -28,6 +27,8 @@ async function fetchConversations(filters: InboxFilters, cursor?: string) {
     query = query.order('last_message_at', { ascending: true })
   } else if (filters.sortBy === 'sla_urgency') {
     query = query.order('sla_first_response_due', { ascending: true, nullsFirst: false })
+  } else {
+    query = query.order('last_message_at', { ascending: false })
   }
 
   if (cursor) query = query.lt('last_message_at', cursor)
@@ -43,9 +44,10 @@ async function fetchConversations(filters: InboxFilters, cursor?: string) {
 }
 
 export function useConversations(filters: InboxFilters = {}) {
+  const currentUserId = useAuthStore((s) => s.session?.user.id)
   return useInfiniteQuery({
-    queryKey: ['conversations', filters],
-    queryFn: ({ pageParam }) => fetchConversations(filters, pageParam as string | undefined),
+    queryKey: ['conversations', filters, currentUserId],
+    queryFn: ({ pageParam }) => fetchConversations(filters, currentUserId, pageParam as string | undefined),
     getNextPageParam: (last) => last.nextCursor,
     initialPageParam: undefined as string | undefined,
     staleTime: 30_000,
@@ -58,7 +60,7 @@ export function useConversation(id: string | null) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('conversations')
-        .select('*, contacts(*), channels(*)')
+        .select('*, contacts(id, full_name, email, phone, avatar_url, tags), channels(id, name, type)')
         .eq('id', id!)
         .single()
       if (error) throw error
